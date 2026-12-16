@@ -37,6 +37,15 @@
     margin-top: 10px; border-radius: 2px; background: var(--accent);
   }
   .page-head p { margin: 10px 0 0; font-size: 13px; color: var(--hint); }
+  .page-head-row { display: flex; align-items: flex-start; justify-content: space-between; }
+  .admin-btn {
+    flex: 0 0 auto; margin: 2px 0 0 12px; padding: 5px 12px;
+    border: 1px solid #d8dbe0; border-radius: 14px;
+    background: #fff; color: var(--sub); font-size: 13px; cursor: pointer;
+    white-space: nowrap;
+  }
+  .admin-btn:active { background: #f3f4f6; }
+  .admin-btn.is-admin { color: var(--accent); border-color: var(--accent); background: rgba(7, 193, 96, .08); }
 
   .list { list-style: none; margin: 0; padding: 12px 12px 96px; }
   .list li + li { margin-top: 10px; }
@@ -227,6 +236,29 @@
   }
   .toast.show { opacity: 1; }
 
+  .modal { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; }
+  .modal-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); }
+  .modal-box {
+    position: relative; width: calc(100vw - 48px); max-width: 360px;
+    padding: 22px 20px; border-radius: 14px; background: #fff;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .15);
+  }
+  .modal-box h3 { margin: 0; font-size: 18px; font-weight: 700; }
+  .modal-tip { margin: 8px 0 14px; font-size: 13px; color: var(--sub); line-height: 1.6; }
+  .modal-box input {
+    width: 100%; padding: 11px 12px;
+    border: 1px solid var(--line); border-radius: 8px;
+    font-size: 14px; color: var(--text);
+  }
+  .modal-box input:focus { outline: none; border-color: var(--accent); }
+  .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
+  .modal-btn {
+    flex: 1; padding: 10px; border: 1px solid #d8dbe0; border-radius: 8px;
+    background: #fff; color: var(--text); font-size: 15px; cursor: pointer;
+  }
+  .modal-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .modal-msg { margin: 12px 0 0; font-size: 13px; color: #e64340; min-height: 18px; text-align: center; }
+
   @media (min-width: 700px) {
     .list-wrap { box-shadow: 0 0 0 1px rgba(0, 0, 0, .04); }
     .article-wrap { box-shadow: 0 0 0 1px rgba(0, 0, 0, .04); }
@@ -239,7 +271,10 @@
 <section id="view-list" class="view">
   <main class="list-wrap">
     <header class="page-head">
-      <h1>文章预览</h1>
+      <div class="page-head-row">
+        <h1>文章预览</h1>
+        <button id="adminBtn" class="admin-btn" type="button">管理</button>
+      </div>
       <p id="count"></p>
     </header>
     <ul id="list" class="list"></ul>
@@ -298,6 +333,20 @@
 
 <div id="toast" class="toast"></div>
 
+<div id="modal" class="modal" hidden>
+  <div class="modal-mask" id="modalMask"></div>
+  <div class="modal-box">
+    <h3>管理登录</h3>
+    <p class="modal-tip">粘贴 Gist Token（ghp_ 开头）即可解锁「标发布 / 添加文章」等管理操作。</p>
+    <input id="tokenInput" type="password" placeholder="ghp_..." autocomplete="off" />
+    <div class="modal-actions">
+      <button id="modalCancel" class="modal-btn" type="button">取消</button>
+      <button id="modalOk" class="modal-btn primary" type="button">登录</button>
+    </div>
+    <p id="modalMsg" class="modal-msg"></p>
+  </div>
+</div>
+
 <script>
 (function () {
   'use strict';
@@ -308,14 +357,18 @@
   var CACHE_KEY = 'article_preview_cache';
   var BUTTON_W = 88;
 
-  // 写权限：仅「管理链接」带 ?token= 时启用；公开链接只读
+  // 写权限：管理链接 ?token= 或登录后存本地（localStorage）
+  var STORAGE_TOKEN_KEY = 'article_preview_token';
   var TOKEN = '';
   var CAN_WRITE = false;
-  try {
-    var _qs = new URLSearchParams(location.search);
-    TOKEN = _qs.get('token') || '';
-    CAN_WRITE = !!TOKEN;
-  } catch (e) {}
+  function resolveToken() {
+    var t = '';
+    try { t = new URLSearchParams(location.search).get('token') || ''; } catch (e) {}
+    if (t) return t;
+    try { return localStorage.getItem(STORAGE_TOKEN_KEY) || ''; } catch (e) { return ''; }
+  }
+  TOKEN = resolveToken();
+  CAN_WRITE = !!TOKEN;
 
   // ===== 种子文章（内嵌，不上云） =====
   var SEED_ARTICLES = [
@@ -396,6 +449,33 @@
     });
   }
 
+  // ===== 登录 / 退出 =====
+  // 读 + 幂等写回，验证 token 有效且具备 gist 写权限
+  function verifyToken(token) {
+    return fetch('https://api.github.com/gists/' + GIST_ID, {
+      headers: { 'Authorization': 'token ' + token, 'Accept': 'application/vnd.github+json' }
+    }).then(function (r) {
+      if (!r.ok) return false;
+      return r.json();
+    }).then(function (g) {
+      var f = g.files[DATA_FILENAME];
+      var content = f && f.content ? f.content : '{"published":[],"articles":[]}';
+      var files = {};
+      files[DATA_FILENAME] = { content: content };
+      return fetch('https://api.github.com/gists/' + GIST_ID, {
+        method: 'PATCH',
+        headers: { 'Authorization': 'token ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files: files })
+      }).then(function (r2) { return r2.ok; });
+    }).catch(function () { return false; });
+  }
+  function updateAdminBtn() {
+    var b = document.getElementById('adminBtn');
+    if (!b) return;
+    b.textContent = CAN_WRITE ? '退出' : '管理';
+    b.className = 'admin-btn' + (CAN_WRITE ? ' is-admin' : '');
+  }
+
   function allArticles() { return SEED_ARTICLES.concat(cloudData.articles); }
   function findArticle(id) {
     var list = allArticles();
@@ -429,6 +509,63 @@
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   }
 
+  // ===== 管理登录交互 =====
+  var adminBtn = document.getElementById('adminBtn');
+  var modal = document.getElementById('modal');
+  var tokenInput = document.getElementById('tokenInput');
+  var modalMsg = document.getElementById('modalMsg');
+  var modalOk = document.getElementById('modalOk');
+
+  function openModal() {
+    modal.hidden = false;
+    tokenInput.value = '';
+    modalMsg.textContent = '';
+    modalOk.disabled = false;
+    setTimeout(function () { tokenInput.focus(); }, 50);
+  }
+  function closeModal() { modal.hidden = true; }
+  function logout() {
+    try { localStorage.removeItem(STORAGE_TOKEN_KEY); } catch (e) {}
+    try {
+      var u = new URL(location.href);
+      u.searchParams.delete('token');
+      history.replaceState(null, '', u.toString());
+    } catch (e) {}
+    TOKEN = ''; CAN_WRITE = false;
+    updateAdminBtn();
+    route();
+    toast('已退出管理');
+  }
+
+  adminBtn.addEventListener('click', function () {
+    if (CAN_WRITE) logout();
+    else openModal();
+  });
+  document.getElementById('modalMask').addEventListener('click', closeModal);
+  document.getElementById('modalCancel').addEventListener('click', closeModal);
+  modalOk.addEventListener('click', function () {
+    var t = tokenInput.value.trim();
+    if (!t) { modalMsg.textContent = '请输入 token'; return; }
+    modalMsg.textContent = '验证中…';
+    modalOk.disabled = true;
+    verifyToken(t).then(function (ok) {
+      modalOk.disabled = false;
+      if (ok) {
+        try { localStorage.setItem(STORAGE_TOKEN_KEY, t); } catch (e) {}
+        TOKEN = t; CAN_WRITE = true;
+        closeModal();
+        updateAdminBtn();
+        route();
+        toast('已进入管理模式');
+      } else {
+        modalMsg.textContent = 'token 无效，请检查后重试';
+      }
+    });
+  });
+  tokenInput.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') modalOk.click();
+  });
+
   // ===== 列表 =====
   var list = document.getElementById('list');
   var count = document.getElementById('count');
@@ -440,6 +577,7 @@
     list.innerHTML = '';
     openItem = null;
     fab.hidden = !CAN_WRITE;
+    updateAdminBtn();
     var articles = allArticles();
     if (!articles.length) { empty.hidden = false; count.textContent = ''; return; }
     empty.hidden = true;
