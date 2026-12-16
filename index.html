@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff">
+<title>文章预览</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --line: #eceef1;
+    --text: #1a1a1a;
+    --sub: #6b7078;
+    --hint: #9aa0a6;
+    --accent: #07c160;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  }
+  [hidden] { display: none !important; }
+
+  /* ===== 列表视图 ===== */
+  .list-wrap { max-width: 480px; min-height: 100vh; margin: 0 auto; }
+  .page-head { padding: calc(22px + env(safe-area-inset-top)) 18px 6px; }
+  .page-head h1 { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 700; }
+  .page-head h1::after {
+    content: ""; display: block; width: 28px; height: 4px;
+    margin-top: 10px; border-radius: 2px; background: var(--accent);
+  }
+  .page-head p { margin: 10px 0 0; font-size: 13px; color: var(--hint); }
+
+  .list { list-style: none; margin: 0; padding: 12px 12px 96px; }
+  .list li + li { margin-top: 10px; }
+
+  .swipe-item { position: relative; overflow: hidden; border-radius: 14px; touch-action: pan-y; }
+  .swipe-item.dragging { -webkit-user-select: none; user-select: none; }
+  .swipe-actions { position: absolute; top: 0; right: 0; bottom: 0; width: 88px; display: flex; }
+  .swipe-action {
+    flex: 1; border: 0; padding: 0;
+    background: var(--accent); color: #fff;
+    font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  .swipe-action:active { filter: brightness(.95); }
+  .swipe-action.is-on { background: #c3c7cd; }
+
+  .card {
+    position: relative; z-index: 1;
+    display: block; padding: 16px 16px 14px;
+    border-radius: 14px; background: var(--card);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .05);
+    color: inherit; text-decoration: none;
+    transition: transform .22s cubic-bezier(.2, .7, .3, 1);
+  }
+  .card:active { background: #f6f7f9; }
+  .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .card.is-published { background: #eceef1; box-shadow: none; }
+  .card.is-published .card-title { color: #90949c; padding-right: 62px; }
+  .card.is-published .card-summary { color: #a7abb2; }
+  .card.is-published .card-meta { color: #b7bac0; }
+  .pub-tag {
+    position: absolute; top: 12px; right: 12px;
+    padding: 2px 8px; border-radius: 999px;
+    background: var(--accent); color: #fff;
+    font-size: 11px; font-weight: 600; line-height: 1.7;
+  }
+  .card-title {
+    margin: 0; font-size: 17px; line-height: 1.45; font-weight: 600;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .card-summary {
+    margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: var(--sub);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  .card-meta { margin: 12px 0 0; font-size: 12px; color: var(--hint); }
+  .empty { margin: 72px 0; text-align: center; font-size: 15px; color: var(--hint); }
+
+  .fab {
+    position: fixed; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 20;
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 46px; padding: 0 20px; border-radius: 23px;
+    background: var(--accent); color: #fff;
+    font-size: 15px; font-weight: 600; text-decoration: none;
+    box-shadow: 0 4px 14px rgba(7, 193, 96, .35);
+  }
+  .fab::before { content: "+"; font-size: 20px; font-weight: 400; line-height: 1; }
+  .fab:active { opacity: .85; }
+  .fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ===== 顶部栏（文章 / 编辑器共用） ===== */
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    border-bottom: 1px solid var(--line);
+    background: rgba(255, 255, 255, .94);
+    -webkit-backdrop-filter: saturate(180%) blur(10px);
+    backdrop-filter: saturate(180%) blur(10px);
+  }
+  .topbar-inner {
+    max-width: 677px; margin: 0 auto;
+    display: flex; align-items: center;
+    height: calc(48px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 6px 0;
+  }
+  .back {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px;
+    color: var(--text); font-size: 15px; text-decoration: none;
+  }
+  .back::before {
+    content: ""; width: 9px; height: 9px; margin-right: 6px;
+    border-left: 2px solid currentColor; border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+  }
+  .back:active { opacity: .5; }
+  .back:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .back.sub { color: var(--sub); }
+
+  .ttl { flex: 1; text-align: center; font-size: 16px; font-weight: 600; }
+  .save {
+    margin-right: 10px; height: 32px; padding: 0 16px;
+    border: 0; border-radius: 16px; background: var(--accent);
+    color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .save:active { opacity: .85; }
+
+  .done {
+    margin-left: auto; margin-right: 10px;
+    display: inline-flex; align-items: center; height: 32px; padding: 0 14px;
+    border: 0; border-radius: 16px; background: var(--accent);
+    color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .done:active { opacity: .8; }
+  .done:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .done.done-on { background: #e5e7ea; color: #8a8f98; }
+
+  /* ===== 文章视图 ===== */
+  .article-wrap { max-width: 677px; min-height: 100vh; margin: 0 auto; background: #fff; }
+  .article { padding: 24px 18px 8px; }
+  .article > h1 { margin: 0; font-size: 22px; line-height: 1.4; font-weight: 700; }
+  .meta {
+    margin: 12px 0 0; padding-bottom: 18px;
+    border-bottom: 1px solid var(--line); font-size: 13px; color: var(--hint);
+  }
+  .content { padding-top: 20px; font-size: 16px; line-height: 1.8; color: #2b2b2b; word-wrap: break-word; overflow-wrap: break-word; }
+  .content p { margin: 0 0 1em; }
+  .content h1, .content h2, .content h3 { margin: 1.4em 0 .6em; line-height: 1.4; font-weight: 700; }
+  .content h2 { font-size: 19px; }
+  .content h3 { font-size: 17px; }
+  .content img, .content video { max-width: 100%; height: auto; }
+  .content a { color: #576b95; }
+  .content ul, .content ol { margin: 0 0 1em; padding-left: 1.4em; }
+  .content blockquote {
+    margin: 1em 0; padding: 12px 14px;
+    border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0;
+    background: #f7f8fa; color: var(--sub);
+  }
+  .content pre { overflow-x: auto; padding: 12px; border-radius: 6px; background: #f7f8fa; font-size: 14px; }
+  .content table { max-width: 100%; border-collapse: collapse; }
+  .end { padding: 28px 18px calc(36px + env(safe-area-inset-bottom)); text-align: center; }
+  .btn {
+    display: block; padding: 13px; border: 1px solid var(--line); border-radius: 10px;
+    color: var(--sub); font-size: 15px; text-align: center; text-decoration: none;
+  }
+  .btn:active { background: #f6f7f9; }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .missing { padding: 96px 18px; text-align: center; color: var(--hint); font-size: 15px; }
+  .missing a { color: var(--accent); }
+
+  /* ===== 编辑器视图 ===== */
+  .editor-main { max-width: 677px; margin: 0 auto; }
+  .title-box { padding: 12px 12px 0; }
+  .title-box input {
+    width: 100%; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 10px;
+    font-size: 16px; color: var(--text); background: #fff;
+  }
+  .title-box input:focus { outline: none; border-color: var(--accent); }
+  .toolbar {
+    position: sticky; top: calc(48px + env(safe-area-inset-top)); z-index: 9;
+    display: flex; gap: 8px; overflow-x: auto;
+    padding: 10px 12px; border-bottom: 1px solid var(--line);
+    background: rgba(255, 255, 255, .96);
+  }
+  .toolbar button {
+    flex: 0 0 auto; padding: 7px 12px;
+    border: 1px solid #d8dbe0; border-radius: 6px;
+    background: #fff; color: var(--text); font-size: 13px; cursor: pointer; white-space: nowrap;
+  }
+  .toolbar button:active { background: #f3f4f6; }
+  .toolbar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .canvas { padding: 12px; }
+  #editor {
+    min-height: 480px; padding: 28px 20px;
+    background: #fff; border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .05);
+    outline: none; font-size: 16px; line-height: 1.8; color: #2b2b2b;
+    word-wrap: break-word; overflow-wrap: break-word;
+  }
+  #editor:empty::before { content: attr(data-placeholder); color: var(--hint); }
+  #editor img, #editor video { max-width: 100%; height: auto; }
+  #editor p { margin: 0 0 1em; }
+  #editor h1, #editor h2, #editor h3 { margin: 1.4em 0 .6em; line-height: 1.4; font-weight: 700; }
+  #editor h2 { font-size: 19px; }
+  #editor h3 { font-size: 17px; }
+  #editor a { color: #576b95; }
+  #editor ul, #editor ol { margin: 0 0 1em; padding-left: 1.4em; }
+  #editor blockquote {
+    margin: 1em 0; padding: 12px 14px;
+    border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0;
+    background: #f7f8fa; color: var(--sub);
+  }
+  .status { margin: 12px 16px 24px; text-align: center; font-size: 13px; color: var(--accent); min-height: 20px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
+    background: rgba(0, 0, 0, .78); color: #fff;
+    padding: 8px 16px; border-radius: 8px; font-size: 13px;
+    z-index: 100; opacity: 0; transition: opacity .3s; pointer-events: none;
+    max-width: 86vw;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (min-width: 700px) {
+    .list-wrap { box-shadow: 0 0 0 1px rgba(0, 0, 0, .04); }
+    .article-wrap { box-shadow: 0 0 0 1px rgba(0, 0, 0, .04); }
+    .fab { right: calc(50% - 240px + 16px); }
+  }
+</style>
+</head>
+<body>
+<!-- 列表 -->
+<section id="view-list" class="view">
+  <main class="list-wrap">
+    <header class="page-head">
+      <h1>文章预览</h1>
+      <p id="count"></p>
+    </header>
+    <ul id="list" class="list"></ul>
+    <p id="empty" class="empty" hidden>暂无文章</p>
+  </main>
+  <a class="fab" id="fab" href="#/editor">添加文章</a>
+</section>
+
+<!-- 文章 -->
+<section id="view-article" class="view" hidden>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="back" href="#/">文章列表</a>
+      <button id="done" class="done" type="button">✓ 发布</button>
+    </div>
+  </header>
+  <main class="article-wrap">
+    <article id="article" class="article">
+      <h1 id="title"></h1>
+      <p id="meta" class="meta" hidden></p>
+      <div id="content" class="content"></div>
+    </article>
+    <div id="missing" class="missing" hidden>
+      没有找到这篇文章。<a href="#/">返回文章列表</a>
+    </div>
+    <footer id="end" class="end" hidden>
+      <a class="btn" href="#/">返回文章列表</a>
+    </footer>
+  </main>
+</section>
+
+<!-- 编辑器 -->
+<section id="view-editor" class="view" hidden>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="back sub" href="#/">取消</a>
+      <span class="ttl">添加文章</span>
+      <button id="save" class="save" type="button">保存</button>
+    </div>
+  </header>
+  <div class="editor-main">
+    <div class="title-box">
+      <input id="titleInput" type="text" placeholder="文章标题（留空自动取正文第一段）" />
+    </div>
+    <div class="toolbar">
+      <button type="button" id="btnCallout">插入提示卡片</button>
+      <button type="button" id="btnInline">内联化样式</button>
+      <button type="button" class="primary" id="btnCopy">复制到公众号</button>
+    </div>
+    <div class="canvas">
+      <div id="editor" contenteditable="true" data-placeholder="从这里开始，直接 Ctrl+V / Cmd+V 粘贴公众号文章…"></div>
+    </div>
+    <p id="status" class="status"></p>
+  </div>
+</section>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ===== 配置 =====
+  var GIST_ID = '51c72f759b76f74e51bcc4f241cdd85c';  // 公开 Gist（匿名可读）
+  var DATA_FILENAME = 'data.json';
+  var CACHE_KEY = 'article_preview_cache';
+  var BUTTON_W = 88;
+
+  // 写权限：仅「管理链接」带 ?token= 时启用；公开链接只读
+  var TOKEN = '';
+  var CAN_WRITE = false;
+  try {
+    var _qs = new URLSearchParams(location.search);
+    TOKEN = _qs.get('token') || '';
+    CAN_WRITE = !!TOKEN;
+  } catch (e) {}
+
+  // ===== 种子文章（内嵌，不上云） =====
+  var SEED_ARTICLES = [
+    {
+      "id": "示例文章-01",
+      "title": "示例文章一：这是一篇用来演示的稿子",
+      "date": "2026-12-16",
+      "author": "示例作者",
+      "summary": "这是列表页上显示的摘要。真正发布时换成你自己的文章内容。",
+      "html": "<p>这是一段示例文字，用来让你和老板先看到页面长什么样。换成你自己的文章后，这一段就是正文的第一段。</p>\n\n<h2>一、小标题长这样</h2>\n<p>正文默认是 16 号字，行距比较松，适合在手机上读。<strong>加粗的文字</strong>、<a href=\"#\">链接</a>都能正常显示。</p>\n<blockquote>引用一段话，会带一条绿色的竖线。</blockquote>\n\n<h2>二、列表长这样</h2>\n<ul>\n  <li>第一点</li>\n  <li>第二点</li>\n  <li>第三点</li>\n</ul>\n\n<p>在手机上按住屏幕上下滑动，就能从头读到结尾；读完点底部的按钮回到文章列表。</p>"
+    },
+    {
+      "id": "示例文章-02",
+      "title": "示例文章二：标题在这里，正文在下面",
+      "date": "2026-12-15",
+      "author": "示例作者",
+      "summary": "这篇文章没有写摘要，列表页会自动截取正文的第一段来显示。",
+      "html": "<p>这篇文章没有写摘要，列表页会自动截取正文的第一段来显示。</p>\n\n<h2>一、可以直接粘贴公众号的排版</h2>\n<p>如果你的文章是从秀米、135 之类的编辑器导出的，带了各种颜色和字号，直接放进 articles 目录就行，页面会尽量保留原来的样子。</p>\n\n<section style=\"margin: 1em 0; padding: 14px 16px; background: #fdf3e7; border-radius: 8px; color: #a85a12; font-size: 15px;\">\n  这一块是文章里自带的样式，页面不会改动它。\n</section>\n\n<h2>二、图片会自动适应屏幕宽度</h2>\n<p>文章里的图片不管原来多宽，在手机上都不会超出屏幕。</p>"
+    },
+    {
+      "id": "示例文章-03",
+      "title": "示例文章三：手机上可以上下滑动",
+      "date": "2026-12-14",
+      "author": "",
+      "summary": "这是一篇比较长的示例，用来试一下滑动的手感。",
+      "html": "<p>这是一篇比较长的示例，用来试一下滑动的手感。</p>\n<h2>第一部分</h2>\n<p>文章内容会从上往下排，顶部那一栏会一直留在屏幕上方，随时可以点「文章列表」返回。</p>\n<h2>第二部分</h2>\n<p>如果老板在微信里打开这个链接，直接在微信内置的浏览器里看就行，不需要跳到别的浏览器。</p>\n<h2>第三部分</h2>\n<p>新加了文章之后，重新运行一次生成命令，再把更新后的网页发出去，老板刷新一下就能看到。</p>"
+    }
+  ];
+
+  // ===== 数据层 =====
+  var cloudData = { published: [], articles: [] };
+
+  function emptyData() { return { published: [], articles: [] }; }
+  function loadLocalCache() {
+    try { return JSON.parse(localStorage.getItem(CACHE_KEY)) || emptyData(); }
+    catch (e) { return emptyData(); }
+  }
+  function saveLocalCache(data) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+  }
+  function fetchCloud() {
+    var headers = { 'Accept': 'application/vnd.github+json' };
+    if (TOKEN) headers['Authorization'] = 'token ' + TOKEN;
+    return fetch('https://api.github.com/gists/' + GIST_ID, { headers: headers }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (g) {
+      var f = g.files[DATA_FILENAME];
+      var d = (f && f.content) ? JSON.parse(f.content) : emptyData();
+      if (!Array.isArray(d.published)) d.published = [];
+      if (!Array.isArray(d.articles)) d.articles = [];
+      return d;
+    });
+  }
+  function writeCloud(data) {
+    var files = {};
+    files[DATA_FILENAME] = { content: JSON.stringify(data, null, 2) };
+    return fetch('https://api.github.com/gists/' + GIST_ID, {
+      method: 'PATCH',
+      headers: { 'Authorization': 'token ' + TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ files: files })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+    });
+  }
+  function mutate(updateFn, onDone) {
+    if (!CAN_WRITE) { onDone && onDone(false); return; }
+    fetchCloud().then(function (data) {
+      updateFn(data);
+      cloudData = data;
+      saveLocalCache(data);
+      writeCloud(data).then(function () { onDone && onDone(true); })
+                       .catch(function () { onDone && onDone(false); });
+    }).catch(function () {
+      updateFn(cloudData);
+      saveLocalCache(cloudData);
+      onDone && onDone(false);
+    });
+  }
+
+  function allArticles() { return SEED_ARTICLES.concat(cloudData.articles); }
+  function findArticle(id) {
+    var list = allArticles();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function isPublished(id) { return cloudData.published.indexOf(id) >= 0; }
+  function setPublishedIn(data, id, on) {
+    var i = data.published.indexOf(id);
+    if (on && i < 0) data.published.push(id);
+    if (!on && i >= 0) data.published.splice(i, 1);
+  }
+
+  // ===== 通用 =====
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2200);
+  }
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  // ===== 列表 =====
+  var list = document.getElementById('list');
+  var count = document.getElementById('count');
+  var empty = document.getElementById('empty');
+  var fab = document.getElementById('fab');
+  var openItem = null;
+
+  function renderList() {
+    list.innerHTML = '';
+    openItem = null;
+    fab.hidden = !CAN_WRITE;
+    var articles = allArticles();
+    if (!articles.length) { empty.hidden = false; count.textContent = ''; return; }
+    empty.hidden = true;
+    count.textContent = '共 ' + articles.length + ' 篇';
+
+    articles.sort(function (a, b) {
+      var pa = isPublished(a.id) ? 1 : 0;
+      var pb = isPublished(b.id) ? 1 : 0;
+      if (pa !== pb) return pa - pb;
+      return String(b.date || '').localeCompare(String(a.date || ''));
+    });
+
+    articles.forEach(function (article) {
+      var published = isPublished(article.id);
+      var item = CAN_WRITE ? el('li', 'swipe-item') : document.createElement('li');
+      item._open = false;
+
+      if (CAN_WRITE) {
+        var actions = el('div', 'swipe-actions');
+        var btn = el('button', 'swipe-action' + (published ? ' is-on' : ''), published ? '取消发布' : '已发布');
+        btn.type = 'button';
+        actions.appendChild(btn);
+        item.appendChild(actions);
+      }
+
+      var link = el('a', 'card' + (published ? ' is-published' : ''));
+      link.href = '#/article/' + encodeURIComponent(article.id);
+
+      var tag = el('span', 'pub-tag', '已发布');
+      tag.hidden = !published;
+      link.appendChild(tag);
+      link.appendChild(el('h2', 'card-title', article.title));
+      if (article.summary) link.appendChild(el('p', 'card-summary', article.summary));
+      if (article.date || article.author) {
+        link.appendChild(el('p', 'card-meta', [article.date, article.author].filter(Boolean).join(' · ')));
+      }
+
+      item.appendChild(link);
+      list.appendChild(item);
+
+      if (CAN_WRITE) {
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var target = !isPublished(article.id);
+          closeItem(item);
+          mutate(function (d) { setPublishedIn(d, article.id, target); }, function (synced) {
+            renderList();
+            toast(synced ? '已同步' : '离线：仅本地保存');
+          });
+        });
+        bindSwipe(item);
+      }
+    });
+  }
+
+  function setOffset(item, px, animate) {
+    var card = item.querySelector('.card');
+    card.style.transition = animate ? '' : 'none';
+    card.style.transform = px ? ('translateX(' + px + 'px)') : '';
+  }
+  function closeItem(item) {
+    if (!item) return;
+    item._open = false;
+    if (openItem === item) openItem = null;
+    setOffset(item, 0, true);
+  }
+  function bindSwipe(item) {
+    var btn = item.querySelector('.swipe-action');
+    var startX = 0, startY = 0, startOffset = 0, dx = 0, active = false;
+
+    item.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse') { if (e.button !== 0) return; e.preventDefault(); }
+      if (openItem && openItem !== item) closeItem(openItem);
+      startX = e.clientX; startY = e.clientY;
+      startOffset = item._open ? -BUTTON_W : 0;
+      dx = startOffset; active = false;
+      if (item.setPointerCapture) { try { item.setPointerCapture(e.pointerId); } catch (err) {} }
+    });
+    item.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) return;
+      var diffX = e.clientX - startX, diffY = e.clientY - startY;
+      if (!active) {
+        if (Math.abs(diffX) > 7 && Math.abs(diffX) > Math.abs(diffY)) { active = true; item.classList.add('dragging'); }
+        else return;
+      }
+      dx = startOffset + diffX;
+      if (dx > 0) dx = 0;
+      if (dx < -BUTTON_W) dx = -BUTTON_W;
+      setOffset(item, dx, false);
+    });
+    function finish() {
+      if (!active) return;
+      active = false;
+      item.classList.remove('dragging');
+      var shouldOpen = item._open ? (dx > -BUTTON_W / 2) : (dx < -BUTTON_W / 2);
+      item._open = shouldOpen;
+      if (shouldOpen) openItem = item;
+      else if (openItem === item) openItem = null;
+      setOffset(item, shouldOpen ? -BUTTON_W : 0, true);
+      item._suppressClick = true;
+      setTimeout(function () { item._suppressClick = false; }, 0);
+    }
+    item.addEventListener('pointerup', finish);
+    item.addEventListener('pointercancel', finish);
+    item.addEventListener('click', function (e) {
+      if (btn.contains(e.target)) return;
+      if (item._suppressClick) { e.preventDefault(); item._suppressClick = false; return; }
+      if (item._open) { e.preventDefault(); closeItem(item); }
+    }, true);
+  }
+
+  // ===== 文章 =====
+  function renderArticle(id) {
+    var article = findArticle(id);
+    var show = function (n) { document.getElementById(n).hidden = false; };
+    var done = document.getElementById('done');
+    done.hidden = !CAN_WRITE;
+
+    if (!article) {
+      document.getElementById('article').hidden = true;
+      document.getElementById('end').hidden = true;
+      show('missing');
+      return;
+    }
+    document.getElementById('missing').hidden = true;
+    document.getElementById('article').hidden = false;
+    document.getElementById('end').hidden = false;
+    document.title = article.title;
+    document.getElementById('title').textContent = article.title;
+    var meta = [article.date, article.author].filter(Boolean).join(' · ');
+    var metaEl = document.getElementById('meta');
+    if (meta) { metaEl.textContent = meta; metaEl.hidden = false; }
+    else { metaEl.hidden = true; }
+
+    var content = document.getElementById('content');
+    content.innerHTML = article.html;
+    var wechat = content.querySelector('#js_content');
+    if (wechat) { wechat.style.visibility = 'visible'; wechat.style.opacity = '1'; }
+    Array.prototype.forEach.call(content.querySelectorAll('img[data-src]'), function (img) {
+      if (!img.getAttribute('src')) img.setAttribute('src', img.getAttribute('data-src'));
+    });
+
+    var on = isPublished(article.id);
+    done.textContent = on ? '✓ 已发布' : '✓ 发布';
+    done.className = 'done' + (on ? ' done-on' : '');
+    done.onclick = function () {
+      mutate(function (d) { setPublishedIn(d, article.id, true); }, function () {
+        location.hash = '#/';
+      });
+    };
+  }
+
+  // ===== 编辑器 =====
+  var editor = document.getElementById('editor');
+  var titleInput = document.getElementById('titleInput');
+  var statusEl = document.getElementById('status');
+  function setStatus(msg) { statusEl.textContent = msg; }
+
+  function resetEditor() {
+    titleInput.value = '';
+    editor.innerHTML = '';
+    setStatus('');
+  }
+
+  editor.addEventListener('paste', function (e) {
+    var html = e.clipboardData.getData('text/html');
+    if (!html) return;
+    e.preventDefault();
+    insertHtmlAtCursor(cleanWeChatHtml(html));
+    setStatus('已保留格式粘贴进入编辑器');
+  });
+  function cleanWeChatHtml(rawHtml) {
+    var doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+    doc.querySelectorAll('script, style, meta, link, iframe, object, embed').forEach(function (n) { n.remove(); });
+    var allowAttrs = ['style', 'src', 'href', 'alt', 'colspan', 'rowspan', 'width', 'height', 'data-src'];
+    doc.body.querySelectorAll('*').forEach(function (n) {
+      Array.prototype.slice.call(n.attributes).forEach(function (attr) {
+        if (allowAttrs.indexOf(attr.name.toLowerCase()) < 0) n.removeAttribute(attr.name);
+      });
+      if (n.style && (n.style.position === 'fixed' || n.style.position === 'absolute')) n.style.position = 'static';
+    });
+    return doc.body.innerHTML;
+  }
+  function insertHtmlAtCursor(html) {
+    editor.focus();
+    var sel = window.getSelection();
+    if (!sel.rangeCount) { editor.innerHTML += html; return; }
+    var range = sel.getRangeAt(0);
+    range.deleteContents();
+    var frag = range.createContextualFragment(html);
+    range.insertNode(frag);
+    range.collapse(false);
+  }
+
+  document.getElementById('btnCallout').addEventListener('click', function () {
+    var block = '<section style="margin: 16px 0; padding: 14px 16px; background-color: #f4fbf7; border-left: 4px solid #07c160; border-radius: 4px; font-size: 15px; line-height: 1.75; color: #2c3e50;"><p style="margin: 0;">在这里输入卡片正文内容…</p></section><p style="margin: 0 0 16px 0;"><br></p>';
+    insertHtmlAtCursor(block);
+    setStatus('已插入提示卡片');
+  });
+  document.getElementById('btnInline').addEventListener('click', function () {
+    inlineAllStyles();
+    setStatus('已将默认样式写入行内 style');
+  });
+  function inlineAllStyles() {
+    var map = {
+      P: 'margin: 0 0 16px 0; font-size: 16px; line-height: 1.8; color: #333333;',
+      H1: 'margin: 24px 0 14px 0; font-size: 22px; font-weight: bold; color: #111111; line-height: 1.4;',
+      H2: 'margin: 22px 0 12px 0; font-size: 19px; font-weight: bold; color: #111111; line-height: 1.4;',
+      H3: 'margin: 18px 0 10px 0; font-size: 17px; font-weight: bold; color: #222222; line-height: 1.5;',
+      BLOCKQUOTE: 'margin: 16px 0; padding: 10px 14px; border-left: 3px solid #d0d7de; background-color: #f6f8fa; color: #57606a; font-size: 15px;',
+      CODE: 'padding: 2px 5px; background-color: #f3f4f6; border-radius: 3px; font-family: Menlo, Monaco, Consolas, monospace; font-size: 14px; color: #d63384;'
+    };
+    editor.querySelectorAll('*').forEach(function (n) {
+      if (map[n.tagName] && !n.getAttribute('style')) n.setAttribute('style', map[n.tagName]);
+      n.removeAttribute('class');
+    });
+  }
+  document.getElementById('btnCopy').addEventListener('click', copyForWeChat);
+  function copyForWeChat() {
+    inlineAllStyles();
+    var exportHtml = '<section style="font-family: -apple-system, BlinkMacSystemFont, \'PingFang SC\', \'Microsoft YaHei\', sans-serif; letter-spacing: 0.5px;">' + editor.innerHTML + '</section>';
+    var plainText = editor.innerText;
+    function fallback() {
+      var temp = document.createElement('div');
+      temp.innerHTML = exportHtml;
+      temp.style.position = 'fixed'; temp.style.left = '-9999px'; temp.style.top = '0';
+      document.body.appendChild(temp);
+      var range = document.createRange();
+      range.selectNodeContents(temp);
+      var sel = window.getSelection();
+      sel.removeAllRanges(); sel.addRange(range);
+      var ok = document.execCommand('copy');
+      document.body.removeChild(temp);
+      setStatus(ok ? '已复制，请去公众号后台 Ctrl+V 粘贴' : '复制失败，请手动全选复制');
+    }
+    if (navigator.clipboard && window.ClipboardItem) {
+      var htmlBlob = new Blob([exportHtml], { type: 'text/html' });
+      var textBlob = new Blob([plainText], { type: 'text/plain' });
+      navigator.clipboard.write([new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob })])
+        .then(function () { setStatus('复制成功！请直接去公众号后台 Ctrl+V 粘贴'); })
+        .catch(fallback);
+    } else { fallback(); }
+  }
+
+  document.getElementById('save').addEventListener('click', saveArticle);
+  function saveArticle() {
+    var html = editor.innerHTML;
+    var text = (editor.innerText || '').replace(/\s+/g, ' ').trim();
+    if (!text) { setStatus('内容为空，先写点东西再保存'); return; }
+    var title = titleInput.value.trim();
+    if (!title) {
+      var h = editor.querySelector('h1,h2,h3,p');
+      title = h && h.textContent.trim() ? h.textContent.trim() : ('未命名文章 ' + today());
+      title = title.slice(0, 30);
+    }
+    var summary = text.length > 70 ? text.slice(0, 70).replace(/\s+\S*$/, '') + '…' : text;
+    var article = { id: 'local-' + Date.now().toString(36), title: title, date: today(), author: '', summary: summary, html: html };
+    mutate(function (d) { d.articles.unshift(article); }, function (synced) {
+      location.hash = '#/';
+      toast(synced ? '已保存并同步' : '离线：已存本地');
+    });
+  }
+
+  // ===== 路由 =====
+  var views = {
+    list: document.getElementById('view-list'),
+    article: document.getElementById('view-article'),
+    editor: document.getElementById('view-editor')
+  };
+  function showView(name) {
+    for (var k in views) views[k].hidden = (k !== name);
+    window.scrollTo(0, 0);
+  }
+  function route() {
+    var h = location.hash || '#/';
+    if (h.indexOf('#/article/') === 0) {
+      showView('article');
+      renderArticle(decodeURIComponent(h.slice('#/article/'.length)));
+    } else if (h === '#/editor') {
+      showView('editor');
+      resetEditor();
+    } else {
+      showView('list');
+      renderList();
+    }
+  }
+  window.addEventListener('hashchange', route);
+
+  // ===== 启动 =====
+  fetchCloud().then(function (data) {
+    cloudData = data;
+    saveLocalCache(data);
+    route();
+  }).catch(function () {
+    cloudData = loadLocalCache();
+    route();
+    toast('离线模式：显示本地缓存');
+  });
+})();
+</script>
+</body>
+</html>
